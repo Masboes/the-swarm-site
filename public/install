@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agent-swarm installer (curl | bash entrypoint for https://theswarm.boezer.ai/install)
+# agent-swarm installer (curl | bash entrypoint for https://projects.boezer.ai/the-swarm/install)
 #
 # Clones the private Masboes/agent-swarm repo via `gh`, builds the Docker
 # image, and symlinks the wrapper into ~/.local/bin. Re-running upgrades

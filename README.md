@@ -1,59 +1,76 @@
 # the-swarm-site
 
-Static landing page + install script for [agent-swarm](https://github.com/Masboes/agent-swarm), served at **https://theswarm.boezer.ai**.
+Static landing page + install script for [agent-swarm](https://github.com/Masboes/agent-swarm), served at **https://projects.boezer.ai/the-swarm**.
 
 ## Layout
 
 ```
 public/
-├── index.html  → theswarm.boezer.ai/         (landing page)
-├── install     → theswarm.boezer.ai/install  (curl | bash entrypoint)
-└── _headers    → Cloudflare Pages header overrides (install served as text/plain)
+├── index.html  → projects.boezer.ai/the-swarm/         (landing page)
+├── install     → projects.boezer.ai/the-swarm/install  (curl | bash entrypoint)
+└── _headers    → Cloudflare Pages header overrides (kept for Pages compat;
+                  the production deploy uses nginx instead, see below)
 ```
 
-## Deploy
+## How it's deployed
 
-This repo is deployed via **Cloudflare Pages** with:
+Hosted from `boezer-server` (Mathijs's Ubuntu box) via the existing
+`coreswift` Cloudflare Tunnel. Pattern matches the other `/opt/*` projects:
 
-- Build command: *(none — static)*
-- Build output directory: `public`
-- Custom domain: `theswarm.boezer.ai`
+```
+boezer-server:/opt/projects/
+├── docker-compose.yml          (nginx:alpine on 127.0.0.1:8085)
+├── nginx.conf
+└── dist/
+    └── the-swarm/              ← this repo's public/ contents go here
+        ├── index.html
+        └── install
+```
 
-To set up:
+The tunnel config (`/opt/onboarding/cloudflared.prod.yml`) has an ingress
+rule routing `projects.boezer.ai → http://localhost:8085`. The DNS for
+`projects.boezer.ai` is a CNAME to the tunnel.
 
-1. **Cloudflare Pages → Create project → Connect to Git → `Masboes/the-swarm-site`**.
-   * Framework preset: *None*.
-   * Build command: *empty*.
-   * Build output directory: `public`.
-2. After first deploy succeeds, **Custom domains → Set up a custom domain → `theswarm.boezer.ai`**. Cloudflare auto-provisions the cert and DNS row (since `boezer.ai` is on the same account).
-3. Re-deploys happen automatically on `git push` to `main`.
+## Updating the site
 
-That's it. No `cloudflared` daemon, no always-on host, no DNS hand-editing.
+```bash
+# from this repo, on your laptop:
+scp public/index.html public/install boezer-server:/opt/projects/dist/the-swarm/
+```
+
+That's it. The container has the `dist/` directory mounted live — no
+restart needed.
+
+A future improvement would be a webhook or cron-based `git pull` on the
+server so pushes to `Masboes/the-swarm-site` auto-sync. Not set up yet.
 
 ## Local preview
 
 ```bash
 cd public && python3 -m http.server 8080
 # open http://localhost:8080/
-# install script is at http://localhost:8080/install
 ```
 
 ## What the install does
 
-The user runs:
+The user (or their Claude session) runs:
 
 ```bash
-curl -fsSL https://theswarm.boezer.ai/install | bash
+curl -fsSL https://projects.boezer.ai/the-swarm/install | bash
 ```
 
 The script:
 
 1. Checks for `docker`, `gh`, `git`, `python3`, `perl`, `bash`.
 2. Checks `gh auth status` — fails clearly if the user isn't authenticated.
-3. `gh repo clone Masboes/agent-swarm ~/.agent-swarm/src` (private repo, requires the user's gh account to have read access). Re-runs do `git pull` instead.
-4. Runs the repo's own `install.sh` which builds the Docker image and symlinks the wrapper to `~/.local/bin/agent-swarm`.
+3. `gh repo clone Masboes/agent-swarm ~/.agent-swarm/src` (private repo,
+   requires the user's gh account to have read access). Re-runs do `git
+   pull` instead.
+4. Runs the repo's own `install.sh` which builds the Docker image and
+   symlinks the wrapper to `~/.local/bin/agent-swarm`.
 
-No tokens or secrets in this repo. Everything sensitive lives in the user's gh CLI + their own `~/.agent-swarm/.env`.
+No tokens or secrets in this repo. Everything sensitive lives in the
+user's gh CLI auth and their own `~/.agent-swarm/.env`.
 
 ## License
 
