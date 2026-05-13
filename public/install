@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# agent-swarm installer (curl | bash entrypoint for https://theswarm.boezer.ai/install)
+#
+# Clones the private Masboes/agent-swarm repo via `gh`, builds the Docker
+# image, and symlinks the wrapper into ~/.local/bin. Re-running upgrades
+# in place. Designed for the Claude-driven path: one of your AI coding
+# sessions runs `curl -fsSL https://theswarm.boezer.ai/install | bash` and
+# everything's set up.
+#
+# Prereqs: docker, gh (authenticated with read access to Masboes/agent-swarm),
+# git, bash, python3, perl.
+
+set -euo pipefail
+
+# All logic lives inside `_install` so partial-download truncation of a
+# `curl | bash` stream can never run a half-defined script. Bash only starts
+# executing _install once the closing `}` and trailing `_install` call are
+# both fully buffered.
+_install() {
+    local DEST="${AGENT_SWARM_INSTALL_DIR:-$HOME/.agent-swarm/src}"
+    local REPO="${AGENT_SWARM_REPO:-Masboes/agent-swarm}"
+
+    say() { printf "\033[1m▸\033[0m %s\n" "$*"; }
+    err() { printf "\033[31m✗ %s\033[0m\n" "$*" >&2; }
+    ok()  { printf "\033[32m✓\033[0m %s\n" "$*"; }
+
+    # Prereq checks
+    say "checking prereqs..."
+    local missing=()
+    for cmd in docker gh git python3 perl bash; do
+        command -v "$cmd" >/dev/null || missing+=("$cmd")
+    done
+    if [ "${#missing[@]}" -gt 0 ]; then
+        err "missing required tools: ${missing[*]}"
+        echo "  install them and re-run." >&2
+        return 1
+    fi
+    if ! docker info >/dev/null 2>&1; then
+        err "docker daemon not reachable — start Docker Desktop and re-run."
+        return 1
+    fi
+    if ! gh auth status >/dev/null 2>&1; then
+        err "gh is installed but not authenticated. Run: gh auth login"
+        return 1
+    fi
+    ok "prereqs"
+
+    # Clone or update
+    if [ -d "$DEST/.git" ]; then
+        say "updating existing clone at $DEST..."
+        ( cd "$DEST" && git fetch -q origin && git reset -q --hard origin/main )
+    else
+        say "cloning $REPO into $DEST..."
+        mkdir -p "$(dirname "$DEST")"
+        if ! gh repo clone "$REPO" "$DEST" 2>/dev/null; then
+            err "couldn't clone $REPO — confirm your gh account has access."
+            echo "  check: gh repo view $REPO" >&2
+            return 1
+        fi
+    fi
+    ok "source at $DEST"
+
+    # Hand off to the repo's own install.sh (does the docker build + wrapper symlink)
+    say "running repo install.sh (docker build + ~/.local/bin/agent-swarm symlink)..."
+    ( cd "$DEST" && ./install.sh )
+    ok "done"
+
+    echo
+    echo "Try it:"
+    echo "    agent-swarm login codex     # one-time, repeat for claude / gemini / cursor"
+    echo "    agent-swarm status          # confirm each agent's auth"
+    echo "    agent-swarm review          # 12-worker default; or --agents one-each for cheap"
+    echo
+    echo "Bundle path is printed to stdout; latest is always at:"
+    echo "    ~/.agent-swarm/results/latest/bundle.md"
+}
+
+_install "$@"
